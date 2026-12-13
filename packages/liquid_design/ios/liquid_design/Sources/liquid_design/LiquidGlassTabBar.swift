@@ -114,8 +114,11 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
     private var params: [String: Any]
     private var identifiers: [String] = []
     private var programmatic = false
-    // The round button beside the pill: a search tab that is never selected.
-    private var actionTab: UITab?
+    // A separate round glass button beside the pill (not a tab): same system
+    // glass, same height and vertical position as the pill, on the left.
+    private var actionButton: UIButton?
+    private var barLeft: NSLayoutConstraint?
+    private static let actionGap: CGFloat = 10
 
     init(
       params: [String: Any], onAction: @escaping () -> Void,
@@ -149,7 +152,12 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      if window != nil { applyStyle() }
+      guard window != nil else { return }
+      applyStyle()
+      // The pill can settle after the first pass; place the circle again.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+        self?.setNeedsLayout()
+      }
     }
 
     private var direction: UISemanticContentAttribute {
@@ -163,7 +171,7 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
       view.isOpaque = false
       view.clipsToBounds = false
 
-      var items: [UITab] = tabs.enumerated().map { index, tab in
+      let items: [UITab] = tabs.enumerated().map { index, tab in
         let identifier = "tab-\(index)"
         let item = UITab(
           title: tab["label"] as? String ?? "",
@@ -183,19 +191,6 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
         return item
       }
       identifiers = items.map { $0.identifier }
-      if let action = params["action"] as? [String: Any] {
-        let search = UISearchTab { _ in
-          let content = UIViewController()
-          content.view.backgroundColor = .clear
-          return content
-        }
-        search.title = action["label"] as? String ?? ""
-        if let image = Self.image(action["icon"], scale: scale) {
-          search.image = image
-        }
-        actionTab = search
-        items.append(search)
-      }
       controller.tabs = items
       controller.mode = .tabBar
       controller.delegate = self
@@ -210,12 +205,94 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
 
       view.translatesAutoresizingMaskIntoConstraints = false
       addSubview(view)
+      // Physical left/right: the button always sits on the left of the pill,
+      // whatever the language direction.
+      let left = view.leftAnchor.constraint(equalTo: leftAnchor)
+      barLeft = left
       NSLayoutConstraint.activate([
-        view.leadingAnchor.constraint(equalTo: leadingAnchor),
-        view.trailingAnchor.constraint(equalTo: trailingAnchor),
+        left,
+        view.rightAnchor.constraint(equalTo: rightAnchor),
         view.topAnchor.constraint(equalTo: topAnchor),
         view.bottomAnchor.constraint(equalTo: bottomAnchor),
       ])
+
+      if let action = params["action"] as? [String: Any] {
+        let button = UIButton(configuration: .glass())
+        button.accessibilityLabel = action["label"] as? String
+        button.addAction(UIAction { [weak self] _ in self?.onAction() }, for: .primaryActionTriggered)
+        button.alpha = 0
+        addSubview(button)
+        actionButton = button
+        setActionIcon(action["icon"])
+      }
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      layoutAction()
+    }
+
+    // Puts the glass circle just left of the pill, as tall as the pill and
+    // centred on it, and moves the bar right by the circle's width so that the
+    // circle and the pill together keep the system's margins on both sides.
+    private func layoutAction() {
+      guard let button = actionButton else { return }
+      let view = controller.view!
+      view.layoutIfNeeded()
+      let size: CGFloat
+      let pill: CGRect
+      if let found = Self.pillFrame(in: view) {
+        pill = view.convert(found, to: self)
+        size = pill.height
+      } else {
+        size = 62
+        let bar = controller.tabBar.convert(controller.tabBar.bounds, to: self)
+        let visible = bar.height - safeAreaInsets.bottom
+        pill = CGRect(
+          x: 16 + size + Self.actionGap, y: bar.minY + (visible - size) / 2, width: 0, height: size)
+      }
+      if let barLeft, barLeft.constant != size + Self.actionGap {
+        barLeft.constant = size + Self.actionGap
+        setNeedsLayout()
+      }
+      button.frame = CGRect(
+        x: pill.minX - Self.actionGap - size, y: pill.midY - size / 2, width: size, height: size)
+      if button.alpha == 0 {
+        UIView.animate(withDuration: 0.2) { button.alpha = 1 }
+      }
+    }
+
+    // The tab pill: the largest capsule-like view inside the bar that is
+    // narrower than the bar itself.
+    private static func pillFrame(in root: UIView) -> CGRect? {
+      var best: CGRect?
+      func visit(_ view: UIView, depth: Int) {
+        for sub in view.subviews where !sub.isHidden && sub.alpha > 0.01 {
+          let frame = sub.convert(sub.bounds, to: root)
+          if frame.height >= 40, frame.height <= 90, frame.width >= frame.height * 2,
+            frame.width < root.bounds.width - 4,
+            frame.width * frame.height > (best.map { $0.width * $0.height } ?? 0)
+          {
+            best = frame
+          }
+          if depth < 8 { visit(sub, depth: depth + 1) }
+        }
+      }
+      visit(root, depth: 0)
+      return best
+    }
+
+    private func applyActionStyle() {
+      guard let button = actionButton else { return }
+      let tint = LiquidGlassTabBarStyle.color(params["actionTint"])
+      var config: UIButton.Configuration = tint == nil ? .glass() : .prominentGlass()
+      config.cornerStyle = .capsule
+      config.image = button.configuration?.image
+      config.baseForegroundColor =
+        tint == nil ? (LiquidGlassTabBarStyle.color(params["selectedColor"]) ?? .label) : .white
+      if let tint { config.baseBackgroundColor = tint }
+      button.configuration = config
+      button.tintColor = tint
     }
 
     private func applyStyle() {
@@ -261,6 +338,7 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
         controller.view.tintColor = selected
       }
       if let unselected { tabBar.unselectedItemTintColor = unselected }
+      applyActionStyle()
     }
 
     func setStyle(_ style: [String: Any]) {
@@ -287,15 +365,14 @@ final class LiquidGlassTabBarPlatformView: NSObject, FlutterPlatformView {
 
     func setActionIcon(_ raw: Any?) {
       let scale = CGFloat((params["iconScale"] as? NSNumber)?.doubleValue ?? UIScreen.main.scale)
-      guard let actionTab, let image = Self.image(raw, scale: scale) else { return }
-      actionTab.image = image
+      guard let button = actionButton, let image = Self.image(raw, scale: scale) else { return }
+      var config = button.configuration ?? .glass()
+      config.image = image
+      button.configuration = config
+      applyActionStyle()
     }
 
     func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
-      if let actionTab, tab === actionTab {
-        onAction()
-        return false
-      }
       if !programmatic, tab.identifier == tabBarController.selectedTab?.identifier,
         let index = identifiers.firstIndex(of: tab.identifier)
       {

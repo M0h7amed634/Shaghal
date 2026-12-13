@@ -40,6 +40,7 @@ class NativeTabBar extends StatefulWidget {
     this.fontSize = 10,
     this.action,
     this.onAction,
+    this.actionTint,
   });
 
   static const viewType = 'liquid_design/tab_bar';
@@ -58,10 +59,15 @@ class NativeTabBar extends StatefulWidget {
   final String? fontAsset;
   final double fontSize;
 
-  /// A round button shown by the system beside the tab pill (a search tab
-  /// that is never selected). Tapping it calls [onAction].
+  /// A separate round glass button on the left of the tab pill, with the
+  /// same system glass and height as the pill. It is not a tab: tapping it
+  /// calls [onAction].
   final NativeTab? action;
   final VoidCallback? onAction;
+
+  /// Tints the [action] glass, for example while it stands for the current
+  /// page. Null keeps the plain glass of the pill.
+  final Color? actionTint;
 
   @override
   State<NativeTabBar> createState() => _NativeTabBarState();
@@ -89,6 +95,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
     'selectedColor': widget.selectedColor?.toARGB32(),
     'unselectedColor': widget.unselectedColor?.toARGB32(),
     'badgeColor': widget.badgeColor?.toARGB32(),
+    'actionTint': widget.actionTint?.toARGB32(),
   };
 
   List<String?> get _badges => [for (final tab in widget.tabs) tab.badge];

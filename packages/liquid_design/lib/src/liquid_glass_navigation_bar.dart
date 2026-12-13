@@ -51,6 +51,7 @@ class LiquidGlassNavigationBar extends StatelessWidget {
     this.nativeFontAsset,
     this.action,
     this.onAction,
+    this.actionTint,
     this.actionFallback,
     this.fallbackPadding = const EdgeInsets.fromLTRB(12, 0, 12, 10),
   }) : assert(items.length >= 2),
@@ -109,16 +110,19 @@ class LiquidGlassNavigationBar extends StatelessWidget {
   /// Font asset for labels of the native bar, such as `assets/font/x.otf`.
   final String? nativeFontAsset;
 
-  /// A round button beside the tabs, at the trailing edge.
+  /// A round button beside the tabs.
   ///
-  /// The native bar draws it as the system's separate glass circle next to
-  /// the tab pill (like the search button of iOS 26 apps), with the same
-  /// glass and height as the pill. It is never selected: tapping it calls
+  /// The native bar draws it as its own glass circle on the left of the tab
+  /// pill, separate from the bar, with the same system glass, height and
+  /// bottom position as the pill. It is not a tab: tapping it calls
   /// [onAction]. [LiquidGlassNavItem.icon] must be an [Icon].
   final LiquidGlassNavItem? action;
 
   /// Called when [action] is tapped.
   final VoidCallback? onAction;
+
+  /// Tint of the native [action] glass. Null keeps the plain glass.
+  final Color? actionTint;
 
   /// Drawn beside the Flutter bar, at the trailing edge, when the native bar
   /// is not used. When set, the Flutter bar also keeps clear of the bottom
@@ -194,6 +198,7 @@ class LiquidGlassNavigationBar extends StatelessWidget {
             fontAsset: nativeFontAsset,
             action: _nativeAction(),
             onAction: onAction,
+            actionTint: actionTint,
           );
         }
         final bar = _flutterBar(context, glass, active, inactive, hasLabels);

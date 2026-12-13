@@ -341,8 +341,8 @@ class _NavBarState extends ConsumerState<_NavBar> {
 
     // البار بيترسم RTL والتابات بالعكس، فعلى الشاشة من الشمال لليمين:
     // زرار القائمة · المفضلة · الفيديو · المزيكا (في أي لغة).
-    // زرار القائمة جزء من الـ UITabBar النيتيف نفسه (الدايرة اللي جنب البار
-    // في iOS 26)، فبياخد نفس الزجاج ونفس الارتفاع ونفس المكان من تحت.
+    // زرار القائمة دايرة زجاج منفصلة لوحدها على شمال البار (مش تاب جوّه
+    // البار)، بنفس زجاج iOS 26 النيتيف ونفس الارتفاع ونفس المكان من تحت.
     final tabs = mainTabs.reversed.toList();
     final last = tabs.length - 1;
     final menuIcon = extraActive ? extraTabs[extraIdx].$1 : Icons.apps_rounded;
@@ -372,6 +372,7 @@ class _NavBarState extends ConsumerState<_NavBar> {
           HapticFeedback.selectionClick();
           openMenu();
         },
+        actionTint: extraActive ? const Color(0xFF0A84FF) : null,
         // لو البار النيتيف مش متاح (iOS أقدم من 26): نفس الترتيب بزرار Flutter.
         actionFallback: GlassIconButton(
           icon: menuIcon,
