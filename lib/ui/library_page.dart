@@ -355,19 +355,29 @@ class _NavBarState extends ConsumerState<_NavBar> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: LiquidGlassNavigationBar(
-                height: 66,
-                currentIndex: activeIdx,
-                activeColor: mainIdx < 0 ? context.fg54 : context.fg,
-                inactiveColor: context.fg54,
-                items: [
-                  for (final t in mainTabs)
-                    LiquidGlassNavItem(icon: Icon(t.$1), label: t.$2),
-                ],
-                onTap: (i) => _select(mainTabs[i].$3),
-                onReselect: (i) {
-                  if (mainIdx < 0) _select(mainTabs[i].$3);
-                },
+              // native: true يخلّي البار UITabBar حقيقي من iOS 26 (زي واتساب):
+              // العدسة بتعكس الضوء وبتكسر شكل الأيقونات تحتها. على أي منصة
+              // تانية بيرجع للبار المرسوم بـ Flutter. البار النيتيف بيضيف
+              // مسافة الـ home indicator لطوله، وإحنا حاطينه فوقها أصلاً،
+              // فبنشيلها من الـ MediaQuery هنا.
+              child: MediaQuery.removeViewPadding(
+                context: context,
+                removeBottom: true,
+                child: LiquidGlassNavigationBar(
+                  native: true,
+                  height: 66,
+                  currentIndex: activeIdx,
+                  activeColor: mainIdx < 0 ? context.fg54 : context.fg,
+                  inactiveColor: context.fg54,
+                  items: [
+                    for (final t in mainTabs)
+                      LiquidGlassNavItem(icon: Icon(t.$1), label: t.$2),
+                  ],
+                  onTap: (i) => _select(mainTabs[i].$3),
+                  onReselect: (i) {
+                    if (mainIdx < 0) _select(mainTabs[i].$3);
+                  },
+                ),
               ),
             ),
           ],
