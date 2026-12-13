@@ -1,0 +1,46 @@
+name: liquid_design
+description: "iOS 26 Liquid Glass for any Flutter widget. Native glass on iOS; safe on Android, web and desktop."
+version: 0.4.3+shaghal.1
+publish_to: none
+homepage: https://github.com/hareerapp/fluter-liquid-glass
+repository: https://github.com/hareerapp/fluter-liquid-glass
+issue_tracker: https://github.com/hareerapp/fluter-liquid-glass/issues
+topics:
+  - ios
+  - liquid-glass
+  - glassmorphism
+  - ui
+  - svg
+
+
+environment:
+  sdk: ^3.13.0
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        dartPluginClass: LiquidGlassDartPlugin
+      ios:
+        pluginClass: LiquidGlassPlugin
+      linux:
+        dartPluginClass: LiquidGlassDartPlugin
+      macos:
+        pluginClass: LiquidGlassPlugin
+      web:
+        pluginClass: LiquidGlassWebPlugin
+        fileName: src/liquid_glass_web_plugin.dart
+      windows:
+        dartPluginClass: LiquidGlassDartPlugin

@@ -12,6 +12,10 @@ Set-Location app
 
 flutter pub add flutter_riverpod media_kit media_kit_video media_kit_libs_video path_provider path file_picker:^10.0.0 audio_service audio_session liquid_design:^0.4.3 audio_metadata_reader video_thumbnail youtube_explode_dart:^3.1.0 webview_flutter:^4.14.0 webview_flutter_windows:^1.3.1 dio:^5.11.1 app_links:^7.2.2 ffmpeg_kit_flutter_new:^5.0.0
 
+# liquid_design متعدّلة جوّه الريبو (packages/liquid_design): زرار القائمة بقى جزء من البار النيتيف
+Add-Content -Encoding utf8 pubspec.yaml "`ndependency_overrides:`n  liquid_design:`n    path: ../packages/liquid_design"
+flutter pub get
+
 flutter pub add --dev flutter_launcher_icons
 dart run flutter_launcher_icons
 

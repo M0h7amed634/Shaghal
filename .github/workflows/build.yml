@@ -1,0 +1,47 @@
+name: Build check (iOS, no codesign)
+
+# بيبني التطبيق على كل push لـ main أو لفروع claude/ عشان أي خطأ في Dart أو Swift يبان
+# قبل ما تعمل تاج ريليس. مبيطلّعش IPA ولا ريليس.
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate iOS project and add packages
+        run: |
+          chmod +x setup.sh
+          ./setup.sh
+
+      - name: Analyze
+        working-directory: app
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+
+      - name: Build (no codesign)
+        working-directory: app
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign -v 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          grep -nE "error:|Error:|\\*\\* BUILD FAILED|Undefined symbols|ld: " build.log | head -80 || true
+          tail -n 120 build.log

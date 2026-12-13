@@ -97,14 +97,16 @@ class LibraryPage extends ConsumerWidget {
                   Positioned(
                     left: 12,
                     right: 12,
-                    bottom: MediaQuery.paddingOf(context).bottom + 88,
+                    bottom: MediaQuery.paddingOf(context).bottom + 72,
                     child: const MiniPlayer(),
                   ),
-                Positioned(
+                // البار لازق في آخر الشاشة بعرضها كله: الـ UITabBar النيتيف
+                // بيحسب مسافة الـ home indicator بنفسه زي تطبيقات iOS بالظبط.
+                const Positioned(
                   left: 0,
                   right: 0,
-                  bottom: MediaQuery.paddingOf(context).bottom + 10,
-                  child: const _NavBar(),
+                  bottom: 0,
+                  child: _NavBar(),
                 ),
               ],
             ],
@@ -225,7 +227,7 @@ class _NavBarState extends ConsumerState<_NavBar> {
     KindFilter active,
     List<(IconData, String, KindFilter)> items,
   ) {
-    final bottomPad = MediaQuery.paddingOf(context).bottom + 84;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 72;
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -337,50 +339,46 @@ class _NavBarState extends ConsumerState<_NavBar> {
     final extraIdx = extraTabs.indexWhere((t) => t.$3 == effective);
     final extraActive = extraIdx >= 0;
 
-    // الاتجاه دايماً LTR: زرار القائمة المنسدلة على الشمال، والتابات الأساسية على اليمين.
+    // البار بيترسم RTL والتابات بالعكس، فعلى الشاشة من الشمال لليمين:
+    // زرار القائمة · المفضلة · الفيديو · المزيكا (في أي لغة).
+    // زرار القائمة جزء من الـ UITabBar النيتيف نفسه (الدايرة اللي جنب البار
+    // في iOS 26)، فبياخد نفس الزجاج ونفس الارتفاع ونفس المكان من تحت.
+    final tabs = mainTabs.reversed.toList();
+    final last = tabs.length - 1;
+    final menuIcon = extraActive ? extraTabs[extraIdx].$1 : Icons.apps_rounded;
+    void openMenu() => _openExtraMenu(context, s, effective, extraTabs);
+
     return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            GlassIconButton(
-              icon: extraActive
-                  ? extraTabs[extraIdx].$1
-                  : Icons.apps_rounded,
-              size: 66,
-              iconSize: 26,
-              tint: extraActive ? const Color(0xFF0A84FF) : null,
-              onPressed: () => _openExtraMenu(context, s, effective, extraTabs),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              // native: true يخلّي البار UITabBar حقيقي من iOS 26 (زي واتساب):
-              // العدسة بتعكس الضوء وبتكسر شكل الأيقونات تحتها. على أي منصة
-              // تانية بيرجع للبار المرسوم بـ Flutter. البار النيتيف بيضيف
-              // مسافة الـ home indicator لطوله، وإحنا حاطينه فوقها أصلاً،
-              // فبنشيلها من الـ MediaQuery هنا.
-              child: MediaQuery.removeViewPadding(
-                context: context,
-                removeBottom: true,
-                child: LiquidGlassNavigationBar(
-                  native: true,
-                  height: 66,
-                  currentIndex: activeIdx,
-                  activeColor: mainIdx < 0 ? context.fg54 : context.fg,
-                  inactiveColor: context.fg54,
-                  items: [
-                    for (final t in mainTabs)
-                      LiquidGlassNavItem(icon: Icon(t.$1), label: t.$2),
-                  ],
-                  onTap: (i) => _select(mainTabs[i].$3),
-                  onReselect: (i) {
-                    if (mainIdx < 0) _select(mainTabs[i].$3);
-                  },
-                ),
-              ),
-            ),
-          ],
+      textDirection: TextDirection.rtl,
+      child: LiquidGlassNavigationBar(
+        native: true,
+        height: 64,
+        currentIndex: last - activeIdx,
+        activeColor: mainIdx < 0 ? context.fg54 : context.fg,
+        inactiveColor: context.fg54,
+        items: [
+          for (final t in tabs)
+            LiquidGlassNavItem(icon: Icon(t.$1), label: t.$2),
+        ],
+        onTap: (i) => _select(tabs[i].$3),
+        onReselect: (i) {
+          if (mainIdx < 0) _select(tabs[i].$3);
+        },
+        action: LiquidGlassNavItem(
+          icon: Icon(menuIcon),
+          label: s.t('المزيد', 'More'),
+        ),
+        onAction: () {
+          HapticFeedback.selectionClick();
+          openMenu();
+        },
+        // لو البار النيتيف مش متاح (iOS أقدم من 26): نفس الترتيب بزرار Flutter.
+        actionFallback: GlassIconButton(
+          icon: menuIcon,
+          size: 64,
+          iconSize: 26,
+          tint: extraActive ? const Color(0xFF0A84FF) : null,
+          onPressed: openMenu,
         ),
       ),
     );
