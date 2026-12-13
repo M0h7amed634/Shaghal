@@ -20,68 +20,224 @@ extension AppInk on BuildContext {
   Color get fg24 => fgA(0.24);
 }
 
-/// خلفية سودا بإضاءة ملوّنة ثابتة، ولو في أغنية شغالة بيظهر غلافها مطموس خلف كل حاجة.
-/// عمداً مفيش حركة ولا blur تقيل: الخلفية بتتـrasterize مرة واحدة (RepaintBoundary)
+/// إضاءة ملوّنة دايرية في مكان معيّن من الخلفية.
+class BgGlow {
+  const BgGlow(this.at, this.color, this.alpha, this.size);
+  final Alignment at;
+  final Color color;
+  final double alpha;
+  final double size;
+}
+
+/// خلفية جاهزة: لون أساسي + شوية إضاءات ملوّنة.
+class BgPreset {
+  const BgPreset({
+    required this.id,
+    required this.ar,
+    required this.en,
+    required this.glows,
+    this.baseDark = Colors.black,
+    this.baseLight = const Color(0xFFF2F2F7),
+    this.showArt = true,
+  });
+  final String id;
+  final String ar;
+  final String en;
+  final List<BgGlow> glows;
+  final Color baseDark;
+  final Color baseLight;
+
+  /// غلاف الأغنية الشغّالة مطموس ورا كل حاجة.
+  final bool showArt;
+}
+
+const kBgPresets = <BgPreset>[
+  BgPreset(id: 'default', ar: 'الافتراضي', en: 'Default', glows: [
+    BgGlow(Alignment(-0.9, -0.85), Color(0xFF6A4DFF), 0.42, 520),
+    BgGlow(Alignment(1.0, -0.1), Color(0xFF0A84FF), 0.32, 480),
+    BgGlow(Alignment(-0.6, 0.95), Color(0xFFFF3B8E), 0.26, 460),
+  ]),
+  BgPreset(id: 'aurora', ar: 'شفق', en: 'Aurora', baseDark: Color(0xFF02070A), glows: [
+    BgGlow(Alignment(-1.0, -0.9), Color(0xFF00E5A0), 0.40, 560),
+    BgGlow(Alignment(0.9, -0.4), Color(0xFF00B3FF), 0.30, 500),
+    BgGlow(Alignment(0.2, 0.9), Color(0xFF8A4DFF), 0.30, 520),
+  ]),
+  BgPreset(id: 'sunset', ar: 'غروب', en: 'Sunset', baseDark: Color(0xFF0B0507), glows: [
+    BgGlow(Alignment(0.9, -0.9), Color(0xFFFF8A00), 0.42, 540),
+    BgGlow(Alignment(-0.9, -0.2), Color(0xFFFF2D6F), 0.34, 500),
+    BgGlow(Alignment(0.3, 1.0), Color(0xFF7B2CFF), 0.30, 520),
+  ]),
+  BgPreset(id: 'ocean', ar: 'محيط', en: 'Ocean', baseDark: Color(0xFF01040C), glows: [
+    BgGlow(Alignment(-0.8, -0.9), Color(0xFF0A84FF), 0.44, 560),
+    BgGlow(Alignment(1.0, 0.2), Color(0xFF00D1FF), 0.28, 480),
+    BgGlow(Alignment(-0.5, 1.0), Color(0xFF1B3DFF), 0.32, 520),
+  ]),
+  BgPreset(id: 'forest', ar: 'غابة', en: 'Forest', baseDark: Color(0xFF020804), glows: [
+    BgGlow(Alignment(-0.9, -0.8), Color(0xFF30D158), 0.36, 520),
+    BgGlow(Alignment(0.9, 0.1), Color(0xFF0E8F6E), 0.34, 500),
+    BgGlow(Alignment(-0.3, 1.0), Color(0xFFB8E04A), 0.20, 460),
+  ]),
+  BgPreset(id: 'rose', ar: 'وردي', en: 'Rose', baseDark: Color(0xFF0A0306), glows: [
+    BgGlow(Alignment(0.8, -0.9), Color(0xFFFF375F), 0.40, 540),
+    BgGlow(Alignment(-1.0, 0.0), Color(0xFFFF6FD8), 0.30, 500),
+    BgGlow(Alignment(0.4, 1.0), Color(0xFFFF9F7A), 0.24, 460),
+  ]),
+  BgPreset(id: 'gold', ar: 'ذهبي', en: 'Gold', baseDark: Color(0xFF080602), glows: [
+    BgGlow(Alignment(-0.9, -0.9), Color(0xFFFFC23D), 0.36, 540),
+    BgGlow(Alignment(1.0, 0.0), Color(0xFFFF8A1F), 0.26, 480),
+    BgGlow(Alignment(-0.2, 1.0), Color(0xFF9C5B1A), 0.30, 500),
+  ]),
+  BgPreset(id: 'midnight', ar: 'منتصف الليل', en: 'Midnight', baseDark: Color(0xFF03030A), glows: [
+    BgGlow(Alignment(0.0, -1.0), Color(0xFF3A3AFF), 0.30, 600),
+    BgGlow(Alignment(0.0, 1.1), Color(0xFF14143C), 0.60, 640),
+  ]),
+  BgPreset(id: 'mono', ar: 'رمادي', en: 'Graphite', baseDark: Color(0xFF050505), glows: [
+    BgGlow(Alignment(-0.9, -0.9), Color(0xFF8E8E93), 0.26, 540),
+    BgGlow(Alignment(1.0, 0.6), Color(0xFF636366), 0.22, 500),
+  ]),
+  BgPreset(id: 'pure', ar: 'أسود صافي', en: 'Pure black', glows: [], showArt: false),
+];
+
+BgPreset bgPresetById(String id) =>
+    kBgPresets.firstWhere((x) => x.id == id, orElse: () => kBgPresets.first);
+
+/// رسم الخلفية لوحدها (من غير محتوى) — بيستخدمها التطبيق والمعاينة في الإعدادات.
+class BackgroundLayer extends StatelessWidget {
+  const BackgroundLayer({
+    super.key,
+    required this.preset,
+    this.wallpaperPath,
+    this.dim = 0.35,
+    this.blur = 0,
+    this.artPath,
+    this.preview = false,
+  });
+
+  final BgPreset preset;
+  final String? wallpaperPath;
+  final double dim;
+  final double blur;
+  final String? artPath;
+
+  /// معاينة صغيرة: بنقلّل الأحجام.
+  final bool preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final k = dark ? 1.0 : 0.5; // الإضاءة أخف في الوضع الفاتح
+    final scale = preview ? 0.32 : 1.0;
+
+    if (wallpaperPath != null) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final w = MediaQuery.sizeOf(context).width;
+      Widget img = Image.file(
+        File(wallpaperPath!),
+        key: ValueKey(wallpaperPath),
+        fit: BoxFit.cover,
+        // بنفك الصورة بحجم الشاشة بس (مش بحجمها الأصلي) عشان الذاكرة
+        cacheWidth: preview ? 300 : (w * dpr).round().clamp(400, 2400),
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => ColoredBox(color: context.bg),
+      );
+      if (blur > 0) {
+        img = ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur * scale,
+            sigmaY: blur * scale,
+            tileMode: TileMode.clamp,
+          ),
+          child: img,
+        );
+      }
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: context.bg),
+          img,
+          if (dim > 0)
+            ColoredBox(
+              color: (dark ? Colors.black : Colors.white)
+                  .withValues(alpha: dark ? dim : dim * 0.8),
+            ),
+        ],
+      );
+    }
+
+    return ColoredBox(
+      color: dark ? preset.baseDark : preset.baseLight,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // غلاف الأغنية الحالية: صورة صغيرة جداً متكبّرة = طمس رخيص من غير فلتر
+          if (artPath != null && preset.showArt)
+            Opacity(
+              opacity: 0.38 * k,
+              child: Image.file(
+                File(artPath!),
+                key: ValueKey(artPath),
+                fit: BoxFit.cover,
+                cacheWidth: 24,
+                filterQuality: FilterQuality.high,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          for (final g in preset.glows)
+            Align(
+              alignment: g.at,
+              child: Container(
+                width: g.size * scale,
+                height: g.size * scale,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      g.color.withValues(alpha: g.alpha * k),
+                      g.color.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// خلفية التطبيق: preset جاهز أو wallpaper من اختيار المستخدم (من الإعدادات).
+/// لو في أغنية شغالة وخلفية preset، غلافها بيظهر مطموس خلف كل حاجة.
+/// عمداً مفيش حركة: الخلفية بتتـrasterize مرة واحدة (RepaintBoundary)
 /// فالانتقال بين الصفحات والسكرول يفضلوا ناعمين، والزجاج لسه عنده حاجة يكسرها ويعكسها.
 class GlassBackground extends ConsumerWidget {
   const GlassBackground({super.key, this.child});
   final Widget? child;
 
-  static Widget _glow(Alignment at, Color color, double alpha, double size) {
-    return Align(
-      alignment: at,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = ref.watch(currentItemProvider.select((v) => v.value?.path));
+    final bg = ref.watch(appBackgroundProvider);
+    final wall = bg.wallpaperPath;
+    final path = wall != null
+        ? null
+        : ref.watch(currentItemProvider.select((v) => v.value?.path));
     final art = path == null ? null : ref.watch(thumbProvider(path)).value;
 
-    final k = context.isDark ? 1.0 : 0.5; // الإضاءة أخف في الوضع الفاتح
-
-    return ColoredBox(
-      color: context.bg,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          RepaintBoundary(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // غلاف الأغنية الحالية: صورة صغيرة جداً متكبّرة = طمس رخيص من غير فلتر
-                if (art != null)
-                  Opacity(
-                    opacity: 0.38 * k,
-                    child: Image.file(
-                      File(art),
-                      key: ValueKey(art),
-                      fit: BoxFit.cover,
-                      cacheWidth: 24,
-                      filterQuality: FilterQuality.high,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
-                  ),
-                _glow(const Alignment(-0.9, -0.85), const Color(0xFF6A4DFF), 0.42 * k, 520),
-                _glow(const Alignment(1.0, -0.1), const Color(0xFF0A84FF), 0.32 * k, 480),
-                _glow(const Alignment(-0.6, 0.95), const Color(0xFFFF3B8E), 0.26 * k, 460),
-              ],
-            ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: BackgroundLayer(
+            preset: bgPresetById(bg.preset),
+            wallpaperPath: wall,
+            dim: bg.dim,
+            blur: bg.blur,
+            artPath: art,
           ),
-          if (child != null) child!,
-        ],
-      ),
+        ),
+        if (child != null) child!,
+      ],
     );
   }
 }

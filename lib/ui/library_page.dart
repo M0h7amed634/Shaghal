@@ -399,6 +399,8 @@ enum _Act {
   importFiles,
   importFolder,
   moveFiles,
+  reorder,
+  background,
   refresh,
 }
 
@@ -510,6 +512,10 @@ class _Header extends ConsumerWidget {
           _import(context, s, lib.importFolder);
         case _Act.moveFiles:
           _openMultiMoveSheet(context, ref, s);
+        case _Act.reorder:
+          _openReorder(context, ref, '', '');
+        case _Act.background:
+          _openBackgroundPicker(context, ref, s);
         case _Act.refresh:
           lib.refresh();
       }
@@ -728,6 +734,12 @@ Future<void> _showMenu(
                         _MenuItem(s.t('نقل ملفات لفولدر', 'Move files'),
                             icon: Icons.drive_file_move_rounded,
                             onTap: () => pick(_Act.moveFiles)),
+                        _MenuItem(s.t('ترتيب يدوي', 'Arrange manually'),
+                            icon: Icons.swap_vert_rounded,
+                            onTap: () => pick(_Act.reorder)),
+                        _MenuItem(s.t('خلفية التطبيق', 'App background'),
+                            icon: Icons.wallpaper_rounded,
+                            onTap: () => pick(_Act.background)),
                         _MenuItem(s.t('تحديث', 'Refresh'),
                             icon: Icons.refresh_rounded,
                             onTap: () => pick(_Act.refresh)),
@@ -955,6 +967,7 @@ class _FolderBodyState extends ConsumerState<_FolderBody> {
     final diskFolders =
         ref.watch(libraryFoldersProvider).value ?? const <String>[];
     final folderIcons = ref.watch(folderIconsProvider);
+    final order = ref.watch(manualOrderProvider);
     final kind = ref.watch(kindFilterProvider);
     final s = ref.watch(stringsProvider);
     final cur = ref.watch(currentItemProvider).value;
@@ -965,7 +978,7 @@ class _FolderBodyState extends ConsumerState<_FolderBody> {
       data: (all) {
         final target = path.isEmpty ? const <String>[] : p.split(path);
         final folders = <String, _FolderEntry>{};
-        final tracks = <MediaItem>[];
+        final unsortedTracks = <MediaItem>[];
         final downloadTracks = <MediaItem>[];
         final allNonEmptyFolders = <String>{};
 
@@ -990,7 +1003,7 @@ class _FolderBodyState extends ConsumerState<_FolderBody> {
           }
           if (!inside) continue;
           if (parts.length == target.length) {
-            tracks.add(i);
+            unsortedTracks.add(i);
           } else {
             final fp = p.joinAll(parts.sublist(0, target.length + 1));
             final old = folders[fp];
@@ -1022,10 +1035,12 @@ class _FolderBodyState extends ConsumerState<_FolderBody> {
           }
         }
 
-        final folderList = folders.values.toList()
-          ..sort((a, b) => naturalCompare(a.name, b.name));
+        // الترتيب اليدوي (لو المستخدم رتّب الفولدر ده)، والباقي أبجدي
+        final folderList =
+            order.sortFolders(path, folders.values.toList(), (f) => f.name);
         downloadTracks.sort((a, b) => naturalCompare(a.name, b.name));
-        tracks.sort((a, b) => naturalCompare(a.name, b.name));
+        final tracks =
+            order.sortFiles(path, unsortedTracks, (t) => p.basename(t.path));
 
         if (folderList.isEmpty && downloadTracks.isEmpty && tracks.isEmpty) {
           return _emptyMessage(context, s, insideFolder: path.isNotEmpty);
@@ -1229,7 +1244,7 @@ class FolderPage extends ConsumerWidget {
               Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
                     child: Row(
                       textDirection: TextDirection.ltr,
                       children: [
@@ -1239,18 +1254,13 @@ class FolderPage extends ConsumerWidget {
                           iconSize: 30,
                           onPressed: () => Navigator.of(context).pop(),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
-                            ),
-                          ),
+                        const Spacer(),
+                        GlassIconButton(
+                          icon: Icons.swap_vert_rounded,
+                          size: 46,
+                          iconSize: 22,
+                          onPressed: () =>
+                              _openReorder(context, ref, path, title),
                         ),
                         const SizedBox(width: 8),
                         GlassIconButton(
@@ -1287,6 +1297,23 @@ class FolderPage extends ConsumerWidget {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  // العنوان الكبير تحت الزراير (زي iOS) عشان ياخد العرض كله
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
                     ),
                   ),
                   Expanded(child: _FolderBody(path: path)),
@@ -1586,6 +1613,22 @@ Future<void> _openFolderIconPicker(
     }
   }
 
+  Future<void> pickFromUrl(BuildContext sheetCtx) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await _downloadImageWithDialog(
+      sheetCtx,
+      s,
+      title: s.t('صورة الفولدر من رابط', 'Folder photo from link'),
+      run: (url) => ref
+          .read(folderIconsProvider.notifier)
+          .setImageFromUrl(entry.path, url),
+    );
+    if (ok && sheetCtx.mounted) {
+      Navigator.of(sheetCtx).pop();
+      _toast(messenger, s.t('تم تعيين صورة الفولدر', 'Folder photo updated'));
+    }
+  }
+
   await showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -1706,6 +1749,16 @@ Future<void> _openFolderIconPicker(
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => pickFromUrl(ctx),
+                          icon: const Icon(Icons.link_rounded, size: 18),
+                          label: Text(
+                              s.t('صورة من رابط (أونلاين)', 'Photo from a link (online)')),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Text(
@@ -1892,6 +1945,14 @@ Future<void> _showFolderActions(
                     onTap: () => Navigator.of(ctx).pop('icon'),
                   ),
                   ListTile(
+                    leading: const Icon(Icons.swap_vert_rounded),
+                    title: Text(s.t('ترتيب المحتوى يدوياً', 'Arrange contents')),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    onTap: () => Navigator.of(ctx).pop('reorder'),
+                  ),
+                  ListTile(
                     leading: const Icon(Icons.add_rounded),
                     title: Text(s.t('استيراد ملفات هنا', 'Import files here')),
                     shape: RoundedRectangleBorder(
@@ -1923,6 +1984,8 @@ Future<void> _showFolderActions(
   if (!context.mounted || act == null) return;
   if (act == 'icon') {
     await _openFolderIconPicker(context, ref, s, entry);
+  } else if (act == 'reorder') {
+    _openReorder(context, ref, entry.path, entry.name);
   } else if (act == 'import') {
     await _import(
       context,
@@ -3054,6 +3117,16 @@ class _SettingsBody extends ConsumerWidget {
           ],
         ),
         _SettingsGroup(
+          title: s.t('الخلفية', 'Background'),
+          children: [
+            _NavRow(
+              icon: Icons.wallpaper_rounded,
+              label: s.t('خلفية التطبيق و Wallpaper', 'App background & wallpaper'),
+              onTap: () => _openBackgroundPicker(context, ref, s),
+            ),
+          ],
+        ),
+        _SettingsGroup(
           title: s.t('الزجاج', 'Glass'),
           children: [
             _ChoiceRow(
@@ -3129,4 +3202,750 @@ class _SettingsBody extends ConsumerWidget {
       ],
     );
   }
+}
+
+// ───────────────────────── الترتيب اليدوي ─────────────────────────
+
+/// يفتح صفحة ترتيب محتوى فولدر ('' = المكتبة الرئيسية).
+void _openReorder(BuildContext context, WidgetRef ref, String path, String title) {
+  // الترتيب اليدوي بيظهر في عرض الفولدرات
+  ref.read(sortModeProvider.notifier).set(SortMode.folder);
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => FolderReorderPage(path: path, title: title),
+    ),
+  );
+}
+
+/// صفحة بتسمح بسحب الفولدرات والملفات لترتيبهم يدوياً.
+/// الترتيب بيتحفظ فوراً وبيتطبّق على عرض الفولدر وعلى ترتيب التشغيل.
+class FolderReorderPage extends ConsumerWidget {
+  const FolderReorderPage({super.key, required this.path, required this.title});
+  final String path;
+  final String title;
+
+  bool _isUnder(List<String> parts, List<String> target) {
+    if (parts.length < target.length) return false;
+    for (var k = 0; k < target.length; k++) {
+      if (parts[k] != target[k]) return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
+    final all = ref.watch(libraryProvider).value ?? const <MediaItem>[];
+    final diskFolders =
+        ref.watch(libraryFoldersProvider).value ?? const <String>[];
+    final kind = ref.watch(kindFilterProvider);
+    final order = ref.watch(manualOrderProvider);
+    final icons = ref.watch(folderIconsProvider);
+
+    final target = path.isEmpty ? const <String>[] : p.split(path);
+    final folderPaths = <String>{};
+    final tracks = <MediaItem>[];
+
+    for (final i in all) {
+      if (path.isEmpty && isDownloadsFolder(i.folder)) continue;
+      final parts = i.folder.isEmpty ? const <String>[] : p.split(i.folder);
+      if (!_isUnder(parts, target)) continue;
+      if (parts.length == target.length) {
+        if (kind == KindFilter.audio && i.isVideo) continue;
+        if (kind == KindFilter.video && !i.isVideo) continue;
+        tracks.add(i);
+      } else {
+        final matchesKind = kind == KindFilter.audio
+            ? !i.isVideo
+            : (kind == KindFilter.video ? i.isVideo : true);
+        if (matchesKind) {
+          folderPaths.add(p.joinAll(parts.sublist(0, target.length + 1)));
+        }
+      }
+    }
+    // الفولدرات الفاضية كمان
+    for (final df in diskFolders) {
+      if (path.isEmpty && isDownloadsFolder(df)) continue;
+      final parts = p.split(df);
+      if (parts.length <= target.length || !_isUnder(parts, target)) continue;
+      final fp = p.joinAll(parts.sublist(0, target.length + 1));
+      final hasMedia = all.any((i) =>
+          i.folder == fp ||
+          i.folder.startsWith('$fp/') ||
+          i.folder.startsWith('$fp\\'));
+      if (!hasMedia) folderPaths.add(fp);
+    }
+
+    final folders =
+        order.sortFolders(path, folderPaths.toList(), (f) => p.basename(f));
+    final files = order.sortFiles(path, tracks, (t) => p.basename(t.path));
+
+    Future<void> saveFolders(List<String> list) => ref
+        .read(manualOrderProvider.notifier)
+        .setOrder(path, folderNames: [for (final f in list) p.basename(f)]);
+    Future<void> saveFiles(List<MediaItem> list) => ref
+        .read(manualOrderProvider.notifier)
+        .setOrder(path, fileNames: [for (final t in list) p.basename(t.path)]);
+
+    List<T> moved<T>(List<T> list, int oldIndex, int newIndex) {
+      final next = [...list];
+      if (newIndex > oldIndex) newIndex -= 1;
+      final x = next.removeAt(oldIndex);
+      next.insert(newIndex, x);
+      return next;
+    }
+
+    Widget proxy(Widget child, int index, Animation<double> anim) =>
+        AnimatedBuilder(
+          animation: anim,
+          builder: (ctx, c) => Material(
+            color: Colors.transparent,
+            elevation: 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: ctx.fgA(0.10 * Curves.easeOut.transform(anim.value)),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: c,
+            ),
+          ),
+          child: child,
+        );
+
+    Widget row({
+      required Key key,
+      required int index,
+      required Widget leading,
+      required String name,
+      String? subtitle,
+    }) {
+      return ReorderableDelayedDragStartListener(
+        key: key,
+        index: index,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: SizedBox(
+            height: 64,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  leading,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w600),
+                        ),
+                        if (subtitle != null)
+                          Text(
+                            subtitle,
+                            style: TextStyle(fontSize: 12, color: context.fg54),
+                          ),
+                      ],
+                    ),
+                  ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(Icons.drag_handle_rounded,
+                          color: context.fg54, size: 26),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget label(String text) => SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+            child: Text(text, style: _sectionLabel(context)),
+          ),
+        );
+
+    final title2 = path.isEmpty ? s.t('المكتبة', 'Library') : title;
+
+    return Rtl(
+      child: Scaffold(
+        body: GlassBackground(
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: Row(
+                    textDirection: TextDirection.ltr,
+                    children: [
+                      GlassIconButton(
+                        icon: Icons.chevron_left_rounded,
+                        size: 46,
+                        iconSize: 30,
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      const Spacer(),
+                      if (order.hasOrder(path))
+                        TextButton(
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            ref.read(manualOrderProvider.notifier).reset(path);
+                          },
+                          child: Text(s.t('رجّع أبجدي', 'Reset to A–Z')),
+                        ),
+                      const SizedBox(width: 8),
+                      GlassIconButton(
+                        icon: Icons.check_rounded,
+                        size: 46,
+                        iconSize: 24,
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.t('ترتيب «$title2»', 'Arrange "$title2"'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          s.t('اسحب من ≡ أو دوس مطوّل على الصف وحرّكه',
+                              'Drag the ≡ handle, or long-press a row and move it'),
+                          style: TextStyle(fontSize: 13, color: context.fg54),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: folders.isEmpty && files.isEmpty
+                      ? _emptyMessage(context, s, insideFolder: path.isNotEmpty)
+                      : CustomScrollView(
+                          slivers: [
+                            if (folders.length > 1 ||
+                                (folders.isNotEmpty && files.isNotEmpty))
+                              label(s.t('الفولدرات', 'Folders')),
+                            SliverReorderableList(
+                              itemCount: folders.length,
+                              proxyDecorator: proxy,
+                              onReorder: (o, n) {
+                                HapticFeedback.selectionClick();
+                                saveFolders(moved(folders, o, n));
+                              },
+                              itemBuilder: (ctx, i) {
+                                final f = folders[i];
+                                return row(
+                                  key: ValueKey('d:$f'),
+                                  index: i,
+                                  leading: _FolderAvatar(
+                                    style: icons.styleFor(f),
+                                    imagePath: icons.imagePathFor(f),
+                                    size: 44,
+                                    radius: 11,
+                                  ),
+                                  name: p.basename(f),
+                                );
+                              },
+                            ),
+                            if (files.isNotEmpty)
+                              label(kind == KindFilter.video
+                                  ? s.t('الفيديوهات', 'Videos')
+                                  : (kind == KindFilter.audio
+                                      ? s.t('الأغاني', 'Songs')
+                                      : s.t('الملفات', 'Files'))),
+                            SliverReorderableList(
+                              itemCount: files.length,
+                              proxyDecorator: proxy,
+                              onReorder: (o, n) {
+                                HapticFeedback.selectionClick();
+                                saveFiles(moved(files, o, n));
+                              },
+                              itemBuilder: (ctx, i) {
+                                final t = files[i];
+                                return row(
+                                  key: ValueKey('f:${t.path}'),
+                                  index: i,
+                                  leading: Artwork(
+                                    path: t.path,
+                                    size: 44,
+                                    radius: 10,
+                                    isVideo: t.isVideo,
+                                  ),
+                                  name: t.name,
+                                  subtitle: t.ext,
+                                );
+                              },
+                            ),
+                            SliverToBoxAdapter(
+                              child: SizedBox(
+                                  height: 40 + MediaQuery.paddingOf(context).bottom),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────────────────── صورة من رابط ─────────────────────────
+
+String _imageUrlError(S s, Object e) {
+  final m = e.toString();
+  if (m.contains('bad_url')) {
+    return s.t('الرابط مش صحيح، لازم يبدأ بـ http أو https',
+        'Invalid link. It must start with http or https');
+  }
+  if (m.contains('not_image')) {
+    return s.t('الرابط ده مش لصورة. انسخ رابط الصورة نفسها (Copy Image Address)',
+        "That link isn't an image. Copy the image's own address");
+  }
+  if (m.contains('too_large')) {
+    return s.t('الصورة كبيرة جداً (أكتر من 25 ميجا)', 'Image is too large (over 25 MB)');
+  }
+  if (m.contains('HTTP ')) {
+    return s.t('السيرفر رفض التحميل (${m.split('HTTP ').last.split(',').first})',
+        'Server refused (${m.split('HTTP ').last.split(',').first})');
+  }
+  return s.t('تعذّر تحميل الصورة، اتأكد من النت والرابط',
+      'Could not download the image. Check your connection and the link');
+}
+
+/// بيطلب رابط صورة، يحمّلها وهو بيعرض تحميل، ويرجّع true لو نجح.
+Future<bool> _downloadImageWithDialog(
+  BuildContext context,
+  S s, {
+  required String title,
+  required Future<void> Function(String url) run,
+}) async {
+  final ctrl = TextEditingController();
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) {
+      var busy = false;
+      String? error;
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          Future<void> submit() async {
+            final url = ctrl.text.trim();
+            if (url.isEmpty || busy) return;
+            setState(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              await run(url);
+              if (ctx.mounted) Navigator.of(ctx).pop(true);
+            } catch (e) {
+              setState(() {
+                busy = false;
+                error = _imageUrlError(s, e);
+              });
+            }
+          }
+
+          return Rtl(
+            child: AlertDialog(
+              title: Text(title),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    enabled: !busy,
+                    keyboardType: TextInputType.url,
+                    textDirection: TextDirection.ltr,
+                    autocorrect: false,
+                    onSubmitted: (_) => submit(),
+                    decoration: InputDecoration(
+                      hintText: 'https://…/image.jpg',
+                      suffixIcon: IconButton(
+                        tooltip: s.t('لصق', 'Paste'),
+                        icon: const Icon(Icons.content_paste_rounded),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final d = await Clipboard.getData('text/plain');
+                                final t = d?.text?.trim();
+                                if (t != null && t.isNotEmpty) {
+                                  ctrl.text = t;
+                                }
+                              },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.t('الصورة بتتحمّل جوّه التطبيق بس، مش بتتحفظ في الصور.',
+                        "The image is stored inside the app only, not in your Photos."),
+                    style: TextStyle(fontSize: 12, color: ctx.fg54),
+                  ),
+                  if (busy) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(error!,
+                        style: const TextStyle(
+                            fontSize: 13, color: Color(0xFFFF453A))),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+                  child: Text(s.t('إلغاء', 'Cancel')),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : submit,
+                  child: Text(s.t('تحميل', 'Download')),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+  // بعد ما أنيميشن قفل الـ dialog يخلص
+  Future.delayed(const Duration(milliseconds: 500), ctrl.dispose);
+  return result ?? false;
+}
+
+// ───────────────────────── خلفية التطبيق ─────────────────────────
+
+Future<void> _openBackgroundPicker(
+  BuildContext context,
+  WidgetRef ref,
+  S s,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+
+  Future<void> pickFile(FileType type, {List<String>? exts}) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: type,
+        allowedExtensions: exts,
+        allowMultiple: false,
+      );
+      final path = result?.files.singleOrNull?.path;
+      if (path == null) return;
+      final ok =
+          await ref.read(appBackgroundProvider.notifier).setWallpaperFile(path);
+      if (ok) _toast(messenger, s.t('تم تعيين الخلفية', 'Wallpaper set'));
+    } catch (_) {
+      _toast(messenger, s.t('تعذّر اختيار الصورة', 'Could not pick image'));
+    }
+  }
+
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.45),
+    isScrollControlled: true,
+    builder: (ctx) => Consumer(
+      builder: (ctx, modalRef, _) {
+        final bg = modalRef.watch(appBackgroundProvider);
+        final wall = bg.wallpaperPath;
+        final notifier = modalRef.read(appBackgroundProvider.notifier);
+
+        Widget tile({
+          required bool active,
+          required Widget preview,
+          required String label,
+          required VoidCallback onTap,
+        }) {
+          return GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Column(
+              children: [
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: active
+                            ? const Color(0xFF0A84FF)
+                            : ctx.fgA(0.14),
+                        width: active ? 2.5 : 0.8,
+                      ),
+                    ),
+                    padding: const EdgeInsets.all(2),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(13),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          preview,
+                          if (active)
+                            const Align(
+                              alignment: Alignment.bottomRight,
+                              child: Padding(
+                                padding: EdgeInsets.all(6),
+                                child: Icon(Icons.check_circle_rounded,
+                                    color: Color(0xFF0A84FF), size: 22),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? ctx.fg : ctx.fg70,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Rtl(
+          child: GlassSheet(
+            radius: 28,
+            child: SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
+                ),
+                child: SingleChildScrollView(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: ctx.fg38,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            s.t('خلفية التطبيق', 'App background'),
+                            style: const TextStyle(
+                                fontSize: 20, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(s.t('خلفيات جاهزة', 'Presets'),
+                              style: _sectionLabel(ctx)),
+                          const SizedBox(height: 10),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: kBgPresets.length,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 4,
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 10,
+                              childAspectRatio: 0.52,
+                            ),
+                            itemBuilder: (_, i) {
+                              final pr = kBgPresets[i];
+                              return tile(
+                                active: wall == null && bg.preset == pr.id,
+                                preview: BackgroundLayer(preset: pr, preview: true),
+                                label: s.t(pr.ar, pr.en),
+                                onTap: () => notifier.setPreset(pr.id),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 20),
+                          Text(s.t('Wallpaper (صورة من عندك)', 'Wallpaper (your own photo)'),
+                              style: _sectionLabel(ctx)),
+                          const SizedBox(height: 10),
+                          if (wall != null) ...[
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(
+                                  width: 92,
+                                  height: 170,
+                                  child: tile(
+                                    active: true,
+                                    preview: BackgroundLayer(
+                                      preset: bgPresetById(bg.preset),
+                                      wallpaperPath: wall,
+                                      dim: bg.dim,
+                                      blur: bg.blur,
+                                      preview: true,
+                                    ),
+                                    label: 'Wallpaper',
+                                    onTap: () {},
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        s.t('التعتيم', 'Dim'),
+                                        style: TextStyle(
+                                            fontSize: 13, color: ctx.fg70),
+                                      ),
+                                      Slider(
+                                        value: bg.dim,
+                                        max: 0.85,
+                                        onChanged: (v) =>
+                                            notifier.setDim(v, persist: false),
+                                        onChangeEnd: (v) => notifier.setDim(v),
+                                      ),
+                                      Text(
+                                        s.t('الطمس (Blur)', 'Blur'),
+                                        style: TextStyle(
+                                            fontSize: 13, color: ctx.fg70),
+                                      ),
+                                      Slider(
+                                        value: bg.blur,
+                                        max: 30,
+                                        onChanged: (v) =>
+                                            notifier.setBlur(v, persist: false),
+                                        onChangeEnd: (v) => notifier.setBlur(v),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () {
+                                          HapticFeedback.selectionClick();
+                                          notifier.removeWallpaper();
+                                        },
+                                        icon: const Icon(Icons.delete_outline_rounded,
+                                            size: 18, color: Color(0xFFFF453A)),
+                                        label: Text(
+                                          s.t('شيل الـ Wallpaper', 'Remove wallpaper'),
+                                          style: const TextStyle(
+                                              color: Color(0xFFFF453A)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: () => pickFile(FileType.image),
+                                  icon: const Icon(Icons.photo_library_rounded,
+                                      size: 18),
+                                  label: Text(s.t('من الصور', 'From Photos')),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => pickFile(
+                                    FileType.custom,
+                                    exts: const [
+                                      'jpg',
+                                      'jpeg',
+                                      'png',
+                                      'webp',
+                                      'heic',
+                                      'heif',
+                                    ],
+                                  ),
+                                  icon: const Icon(Icons.folder_open_rounded,
+                                      size: 18),
+                                  label: Text(s.t('من الملفات', 'From Files')),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final ok = await _downloadImageWithDialog(
+                                  ctx,
+                                  s,
+                                  title: s.t('Wallpaper من رابط', 'Wallpaper from link'),
+                                  run: (url) => ref
+                                      .read(appBackgroundProvider.notifier)
+                                      .setWallpaperUrl(url),
+                                );
+                                if (ok) {
+                                  _toast(messenger,
+                                      s.t('تم تعيين الخلفية', 'Wallpaper set'));
+                                }
+                              },
+                              icon: const Icon(Icons.link_rounded, size: 18),
+                              label: Text(s.t('من رابط (أونلاين)', 'From a link (online)')),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(),
+                              child: Text(s.t('تم', 'Done')),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }

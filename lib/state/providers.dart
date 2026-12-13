@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
@@ -993,6 +994,24 @@ class FolderIconsNotifier extends Notifier<FolderIconsState> {
     return true;
   }
 
+  /// صورة الفولدر من رابط أونلاين: بتتحمّل جوّه التطبيق (من غير ما تتحفظ في الصور).
+  Future<void> setImageFromUrl(String relFolder, String url) async {
+    final key = _norm(relFolder);
+    if (key.isEmpty) throw const FormatException('bad_folder');
+    final dir = await _imagesDir();
+    final fileName = await downloadImageFromUrl(url, dir.path, prefix: 'folder');
+
+    final prev = state.styles[key];
+    await _deleteImageFile(prev?.imageFileName, dir.path);
+
+    final nextMap = {
+      ...state.styles,
+      key: FolderIconStyle(imageFileName: fileName),
+    };
+    state = FolderIconsState(styles: nextMap, imagesDir: dir.path);
+    await _save(nextMap);
+  }
+
   Future<void> removeFolder(String relFolder) async {
     final key = _norm(relFolder);
     final prev = state.styles[key];
@@ -1007,4 +1026,349 @@ class FolderIconsNotifier extends Notifier<FolderIconsState> {
 final folderIconsProvider =
     NotifierProvider<FolderIconsNotifier, FolderIconsState>(
   FolderIconsNotifier.new,
+);
+
+// ───────────────────────── تحميل صورة من رابط ─────────────────────────
+
+/// بيحمّل صورة من رابط (http/https) جوّه التطبيق ويحفظها في [destDir].
+/// بيرجّع اسم الملف اللي اتحفظ، أو بيرمي [Exception] برسالة واضحة.
+Future<String> downloadImageFromUrl(
+  String rawUrl,
+  String destDir, {
+  String prefix = 'img',
+}) async {
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri == null ||
+      !(uri.scheme == 'http' || uri.scheme == 'https') ||
+      uri.host.isEmpty) {
+    throw const FormatException('bad_url');
+  }
+  const maxBytes = 25 * 1024 * 1024;
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    ..userAgent =
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  try {
+    final req = await client.getUrl(uri);
+    req.followRedirects = true;
+    req.maxRedirects = 8;
+    req.headers.set(HttpHeaders.acceptHeader, 'image/*,*/*;q=0.8');
+    final res = await req.close().timeout(const Duration(seconds: 30));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw HttpException('HTTP ${res.statusCode}');
+    }
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in res.timeout(const Duration(seconds: 30))) {
+      builder.add(chunk);
+      if (builder.length > maxBytes) throw const HttpException('too_large');
+    }
+    final bytes = builder.takeBytes();
+    final ext = _imageExt(bytes);
+    if (ext == null) throw const FormatException('not_image');
+    await Directory(destDir).create(recursive: true);
+    final name = '${prefix}_${DateTime.now().microsecondsSinceEpoch}$ext';
+    await File(p.join(destDir, name)).writeAsBytes(bytes, flush: true);
+    return name;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// بيتعرّف على نوع الصورة من أول بايتات الملف (مش من الرابط، لأن روابط كتير مالهاش امتداد).
+String? _imageExt(Uint8List b) {
+  bool at(int i, List<int> sig) {
+    if (b.length < i + sig.length) return false;
+    for (var k = 0; k < sig.length; k++) {
+      if (b[i + k] != sig[k]) return false;
+    }
+    return true;
+  }
+
+  if (at(0, [0xFF, 0xD8, 0xFF])) return '.jpg';
+  if (at(0, [0x89, 0x50, 0x4E, 0x47])) return '.png';
+  if (at(0, [0x47, 0x49, 0x46, 0x38])) return '.gif';
+  if (at(0, [0x52, 0x49, 0x46, 0x46]) && at(8, [0x57, 0x45, 0x42, 0x50])) {
+    return '.webp';
+  }
+  if (at(0, [0x42, 0x4D])) return '.bmp';
+  if (at(4, [0x66, 0x74, 0x79, 0x70])) {
+    // ftyp: HEIC/HEIF/AVIF
+    final brand = String.fromCharCodes(b.sublist(8, 12));
+    if (brand.startsWith('avi')) return '.avif';
+    return '.heic';
+  }
+  return null;
+}
+
+// ───────────────────────── الترتيب اليدوي ─────────────────────────
+
+/// ترتيب يدوي لكل فولدر: ترتيب الفولدرات الفرعية وترتيب الملفات اللي جوّاه.
+/// المفتاح = مسار الفولدر النسبي ('' = الجذر)، والقيمة = أسماء (فولدرات أو ملفات).
+/// أي حاجة مش موجودة في الترتيب (جديدة) بتتحط في الآخر بالترتيب الأبجدي.
+class ManualOrderState {
+  const ManualOrderState({this.folders = const {}, this.files = const {}});
+
+  final Map<String, List<String>> folders;
+  final Map<String, List<String>> files;
+
+  static String norm(String rel) => rel.replaceAll('\\', '/').trim();
+
+  /// بيرتّب [items] حسب الترتيب المحفوظ، والباقي أبجدياً في الآخر.
+  List<T> _apply<T>(
+    List<String>? order,
+    List<T> items,
+    String Function(T) nameOf,
+  ) {
+    final sorted = [...items]..sort((a, b) => naturalCompare(nameOf(a), nameOf(b)));
+    if (order == null || order.isEmpty) return sorted;
+    final rank = {for (var i = 0; i < order.length; i++) order[i]: i};
+    final ranked = <T>[];
+    final rest = <T>[];
+    for (final x in sorted) {
+      (rank.containsKey(nameOf(x)) ? ranked : rest).add(x);
+    }
+    ranked.sort((a, b) => rank[nameOf(a)]!.compareTo(rank[nameOf(b)]!));
+    return [...ranked, ...rest];
+  }
+
+  List<T> sortFolders<T>(String parent, List<T> items, String Function(T) name) =>
+      _apply(folders[norm(parent)], items, name);
+
+  List<T> sortFiles<T>(String folder, List<T> items, String Function(T) name) =>
+      _apply(files[norm(folder)], items, name);
+
+  bool hasOrder(String folder) =>
+      (folders[norm(folder)]?.isNotEmpty ?? false) ||
+      (files[norm(folder)]?.isNotEmpty ?? false);
+}
+
+class ManualOrderNotifier extends Notifier<ManualOrderState> {
+  @override
+  ManualOrderState build() {
+    _load();
+    return const ManualOrderState();
+  }
+
+  static Map<String, List<String>> _readMap(Object? m) => {
+        if (m is Map)
+          for (final e in m.entries)
+            if (e.value is List)
+              ManualOrderState.norm('${e.key}'):
+                  (e.value as List).map((x) => '$x').toList(),
+      };
+
+  Future<void> _load() async {
+    try {
+      final f = await _prefFile('manual_order.json');
+      if (!await f.exists()) return;
+      final m = jsonDecode(await f.readAsString());
+      if (m is! Map) return;
+      state = ManualOrderState(
+        folders: _readMap(m['folders']),
+        files: _readMap(m['files']),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _save() async {
+    try {
+      await (await _prefFile('manual_order.json')).writeAsString(jsonEncode({
+        'folders': state.folders,
+        'files': state.files,
+      }));
+    } catch (_) {}
+  }
+
+  /// [visible] = الأسماء بالترتيب الجديد. الأسماء القديمة اللي مش ظاهرة دلوقتي
+  /// (مثلاً فيديوهات وإنت في تاب المزيكا) بتفضل محفوظة بعدهم.
+  List<String> _merge(List<String>? old, List<String> visible) {
+    final seen = visible.toSet();
+    return [
+      ...visible,
+      for (final x in old ?? const <String>[])
+        if (!seen.contains(x)) x,
+    ];
+  }
+
+  Future<void> setOrder(
+    String folder, {
+    List<String>? folderNames,
+    List<String>? fileNames,
+  }) async {
+    final key = ManualOrderState.norm(folder);
+    final nf = {...state.folders};
+    final nfi = {...state.files};
+    if (folderNames != null) nf[key] = _merge(nf[key], folderNames);
+    if (fileNames != null) nfi[key] = _merge(nfi[key], fileNames);
+    state = ManualOrderState(folders: nf, files: nfi);
+    await _save();
+  }
+
+  /// يرجّع الفولدر للترتيب الأبجدي.
+  Future<void> reset(String folder) async {
+    final key = ManualOrderState.norm(folder);
+    final nf = {...state.folders}..remove(key);
+    final nfi = {...state.files}..remove(key);
+    state = ManualOrderState(folders: nf, files: nfi);
+    await _save();
+  }
+}
+
+final manualOrderProvider =
+    NotifierProvider<ManualOrderNotifier, ManualOrderState>(
+  ManualOrderNotifier.new,
+);
+
+// ───────────────────────── خلفية التطبيق ─────────────────────────
+
+/// الخلفية: preset جاهز (id) أو wallpaper (صورة محفوظة جوّه التطبيق).
+class AppBackground {
+  const AppBackground({
+    this.preset = 'default',
+    this.wallpaper,
+    this.dim = 0.35,
+    this.blur = 0,
+    this.wallpapersDir = '',
+  });
+
+  final String preset;
+
+  /// اسم ملف الـ wallpaper جوّه [wallpapersDir] (null = بنستخدم الـ preset).
+  final String? wallpaper;
+
+  /// تعتيم فوق الـ wallpaper (0 = من غير، 0.8 = غامق جداً) عشان الكلام يتقري.
+  final double dim;
+
+  /// طمس الـ wallpaper (0 = من غير).
+  final double blur;
+  final String wallpapersDir;
+
+  String? get wallpaperPath {
+    if (wallpaper == null || wallpapersDir.isEmpty) return null;
+    final full = p.join(wallpapersDir, wallpaper!);
+    return File(full).existsSync() ? full : null;
+  }
+
+  AppBackground copyWith({
+    String? preset,
+    String? wallpaper,
+    bool clearWallpaper = false,
+    double? dim,
+    double? blur,
+    String? wallpapersDir,
+  }) =>
+      AppBackground(
+        preset: preset ?? this.preset,
+        wallpaper: clearWallpaper ? null : (wallpaper ?? this.wallpaper),
+        dim: dim ?? this.dim,
+        blur: blur ?? this.blur,
+        wallpapersDir: wallpapersDir ?? this.wallpapersDir,
+      );
+}
+
+class AppBackgroundNotifier extends Notifier<AppBackground> {
+  @override
+  AppBackground build() {
+    _load();
+    return const AppBackground();
+  }
+
+  Future<Directory> _dir() async {
+    final d = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(d.path, 'wallpapers'));
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<void> _load() async {
+    try {
+      final dir = await _dir();
+      var next = state.copyWith(wallpapersDir: dir.path);
+      final f = await _prefFile('background.json');
+      if (await f.exists()) {
+        final m = jsonDecode(await f.readAsString());
+        if (m is Map) {
+          next = AppBackground(
+            preset: (m['preset'] as String?) ?? 'default',
+            wallpaper: m['wallpaper'] as String?,
+            dim: ((m['dim'] as num?) ?? 0.35).toDouble(),
+            blur: ((m['blur'] as num?) ?? 0).toDouble(),
+            wallpapersDir: dir.path,
+          );
+        }
+      }
+      state = next;
+    } catch (_) {}
+  }
+
+  Future<void> _save() async {
+    try {
+      await (await _prefFile('background.json')).writeAsString(jsonEncode({
+        'preset': state.preset,
+        if (state.wallpaper != null) 'wallpaper': state.wallpaper,
+        'dim': state.dim,
+        'blur': state.blur,
+      }));
+    } catch (_) {}
+  }
+
+  Future<void> _deleteOldWallpaper() async {
+    final old = state.wallpaperPath;
+    if (old == null) return;
+    try {
+      await File(old).delete();
+    } catch (_) {}
+  }
+
+  /// يختار preset ويشيل الـ wallpaper.
+  Future<void> setPreset(String id) async {
+    await _deleteOldWallpaper();
+    state = state.copyWith(preset: id, clearWallpaper: true);
+    await _save();
+  }
+
+  /// wallpaper من ملف على الجهاز (Photos / Files): بننسخه جوّه التطبيق.
+  Future<bool> setWallpaperFile(String sourcePath) async {
+    final src = File(sourcePath);
+    if (!await src.exists()) return false;
+    final dir = await _dir();
+    final ext = p.extension(sourcePath).isEmpty ? '.jpg' : p.extension(sourcePath);
+    final name = 'wall_${DateTime.now().microsecondsSinceEpoch}$ext';
+    await src.copy(p.join(dir.path, name));
+    await _deleteOldWallpaper();
+    state = state.copyWith(wallpaper: name, wallpapersDir: dir.path);
+    await _save();
+    return true;
+  }
+
+  /// wallpaper من رابط: بيتحمّل جوّه التطبيق.
+  Future<void> setWallpaperUrl(String url) async {
+    final dir = await _dir();
+    final name = await downloadImageFromUrl(url, dir.path, prefix: 'wall');
+    await _deleteOldWallpaper();
+    state = state.copyWith(wallpaper: name, wallpapersDir: dir.path);
+    await _save();
+  }
+
+  Future<void> removeWallpaper() async {
+    await _deleteOldWallpaper();
+    state = state.copyWith(clearWallpaper: true);
+    await _save();
+  }
+
+  /// بيتغيّر وانت بتسحب الـ slider؛ [persist] = true لما تسيبه.
+  Future<void> setDim(double v, {bool persist = true}) async {
+    state = state.copyWith(dim: v.clamp(0.0, 0.85));
+    if (persist) await _save();
+  }
+
+  Future<void> setBlur(double v, {bool persist = true}) async {
+    state = state.copyWith(blur: v.clamp(0.0, 30.0));
+    if (persist) await _save();
+  }
+}
+
+final appBackgroundProvider =
+    NotifierProvider<AppBackgroundNotifier, AppBackground>(
+  AppBackgroundNotifier.new,
 );
