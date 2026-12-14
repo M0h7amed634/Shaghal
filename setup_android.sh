@@ -17,7 +17,7 @@ mkdir -p app/packages
 cp -R packages/liquid_design app/packages/liquid_design
 
 cd app
-flutter pub add flutter_riverpod media_kit media_kit_video media_kit_libs_video path_provider path file_picker:^10.0.0 audio_service audio_session audio_metadata_reader video_thumbnail youtube_explode_dart:^3.1.0 webview_flutter:^4.14.0 dio:^5.11.1 app_links:^7.2.2 ffmpeg_kit_flutter_new:^5.0.0
+flutter pub add flutter_riverpod media_kit media_kit_video media_kit_libs_video path_provider path file_picker:^10.0.0 audio_service audio_session audio_metadata_reader flutter_video_thumbnail_plus:^1.0.7 youtube_explode_dart:^3.1.0 webview_flutter:^4.14.0 dio:^5.11.1 app_links:^7.2.2 ffmpeg_kit_flutter_new:^5.0.0
 flutter pub add 'liquid_design:{"path":"packages/liquid_design"}'
 flutter pub add --dev flutter_launcher_icons
 
