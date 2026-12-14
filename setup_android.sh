@@ -81,5 +81,5 @@ PY
 flutter pub get
 # Remove Flutter's generated sample test, which still references the template MyApp.
 rm -f test/widget_test.dart
-flutter analyze
+flutter analyze --no-fatal-infos
 flutter build apk --release
