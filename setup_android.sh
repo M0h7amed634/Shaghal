@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Generate the Android Flutter project and prepare it for a release APK.
+# Requirements: Flutter stable and Android SDK / command-line tools.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
+
+flutter create --platforms=android --project-name shaghal --org com.yalkhodary app
+cp -R lib/. app/lib/
+mkdir -p app/assets/icon
+cp assets/icon/icon.png app/assets/icon/icon.png
+cp flutter_launcher_icons.yaml app/
+
+# Keep the repository's patched liquid_design package (Android-safe fallback).
+mkdir -p app/packages
+cp -R packages/liquid_design app/packages/liquid_design
+
+cd app
+flutter pub add flutter_riverpod media_kit media_kit_video media_kit_libs_video path_provider path file_picker:^10.0.0 audio_service audio_session audio_metadata_reader video_thumbnail youtube_explode_dart:^3.1.0 webview_flutter:^4.14.0 dio:^5.11.1 app_links:^7.2.2 ffmpeg_kit_flutter_new:^5.0.0
+flutter pub add 'liquid_design:{"path":"packages/liquid_design"}'
+flutter pub add --dev flutter_launcher_icons
+
+# The generated project is nested one level below the source repository.
+# Use a local copy so pub can resolve the patched package in CI.
+dart run flutter_launcher_icons
+
+MANIFEST="android/app/src/main/AndroidManifest.xml"
+python3 - <<'PY'
+from pathlib import Path
+p = Path("android/app/src/main/AndroidManifest.xml")
+s = p.read_text()
+s = s.replace(
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <uses-permission android:name="android.permission.INTERNET" />\n'
+    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n'
+    '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+    '    <uses-permission android:name="android.permission.WAKE_LOCK" />'
+)
+s = s.replace(
+    '<application',
+    '<application android:label="Shaghal"',
+    1
+)
+s = s.replace(
+    'android:name=".MainActivity"',
+    'android:name=".MainActivity" android:launchMode="singleTop"',
+    1
+)
+needle = '        </activity>'
+extra = '''
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="shaghal" />
+            </intent-filter>
+'''
+s = s.replace(needle, extra + needle, 1)
+# Register the background audio service required by audio_service.
+service = '''
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+'''
+s = s.replace('</application>', service + '\n    </application>')
+p.write_text(s)
+PY
+
+flutter pub get
+flutter analyze
+flutter build apk --release
