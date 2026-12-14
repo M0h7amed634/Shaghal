@@ -76,6 +76,12 @@ service = '''
 '''
 s = s.replace('</application>', service + '\n    </application>')
 p.write_text(s)
+# Fail early with the exact XML line/column if manifest edits are malformed.
+import xml.etree.ElementTree as ET
+try:
+    ET.parse(p)
+except ET.ParseError as exc:
+    raise SystemExit(f'AndroidManifest.xml is invalid: {exc}')
 PY
 
 flutter pub get
