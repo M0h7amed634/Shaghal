@@ -8,7 +8,7 @@ import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:video_thumbnail/video_thumbnail.dart';
+import 'package:flutter_video_thumbnail_plus/flutter_video_thumbnail_plus.dart';
 
 import '../core/media_formats.dart';
 
@@ -29,9 +29,9 @@ Future<Uint8List?> _extractAudioCover(String path) async {
 Future<Uint8List?> _videoFrame(String path) async {
   try {
     // AVFoundation على iOS بيدعم mp4/mov/m4v؛ mkv/avi/webm بترجع null ونعرض بديل.
-    return await VideoThumbnail.thumbnailData(
+    return await FlutterVideoThumbnailPlus.thumbnailData(
       video: path,
-      imageFormat: ImageFormat.JPEG,
+      imageFormat: ImageFormat.jpeg,
       maxWidth: 360,
       quality: 75,
       timeMs: 1000,
