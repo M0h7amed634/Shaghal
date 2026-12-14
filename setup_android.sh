@@ -41,11 +41,22 @@ s = s.replace(
 )
 import re
 s = re.sub(r'android:label="[^"]*"', 'android:label="Shaghal"', s, count=1)
-s = s.replace(
-    'android:name=".MainActivity"',
-    'android:name=".MainActivity" android:launchMode="singleTop"',
-    1
+def patch_main_activity(match):
+    tag = match.group(0)
+    if re.search(r'\\bandroid:launchMode=', tag):
+        tag = re.sub(r'android:launchMode="[^"]*"', 'android:launchMode="singleTop"', tag, count=1)
+    else:
+        tag = tag[:-1] + ' android:launchMode="singleTop">'
+    return tag
+
+s, activity_count = re.subn(
+    r'<activity\\b[^>]*android:name=".MainActivity"[^>]*>',
+    patch_main_activity,
+    s,
+    count=1
 )
+if activity_count != 1:
+    raise SystemExit("Could not locate generated MainActivity declaration")
 needle = '        </activity>'
 extra = '''
             <intent-filter>
