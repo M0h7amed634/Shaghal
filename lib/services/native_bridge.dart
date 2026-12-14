@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:app_links/app_links.dart';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:flutter/services.dart';
 
 class NativeBridge {
@@ -55,9 +57,7 @@ class NativeBridge {
             .map((e) => e.trim())
             .where((e) => e.isNotEmpty)
             .toList();
-        if (urls.isNotEmpty) {
-          onSharedUrls(urls);
-        }
+        if (urls.isNotEmpty) onSharedUrls(urls);
       } catch (_) {}
     }
 
@@ -76,27 +76,23 @@ class NativeBridge {
     required String audioPath,
     required String outputPath,
   }) async {
+    final args = [
+      '-y', '-i', videoPath, '-i', audioPath, '-c', 'copy', outputPath,
+    ];
+
     if (Platform.isIOS) {
       await _channel.invokeMethod('muxVideoAndAudio', {
         'videoPath': videoPath,
         'audioPath': audioPath,
         'outputPath': outputPath,
       });
-      return;
-    }
-
-    final res = await Process.run('ffmpeg', [
-      '-y',
-      '-i',
-      videoPath,
-      '-i',
-      audioPath,
-      '-c',
-      'copy',
-      outputPath,
-    ]);
-    if (res.exitCode != 0) {
-      throw Exception('ffmpeg mux failed: ${res.stderr}');
+    } else if (Platform.isAndroid) {
+      await _runWithFFmpegKit(args, 'ffmpeg mux failed');
+    } else {
+      final res = await Process.run('ffmpeg', args);
+      if (res.exitCode != 0) {
+        throw Exception('ffmpeg mux failed: ${res.stderr}');
+      }
     }
   }
 
@@ -104,27 +100,31 @@ class NativeBridge {
     required String inputPath,
     required String outputPath,
   }) async {
+    final args = [
+      '-y', '-i', inputPath, '-vn', '-c:a', 'aac', '-b:a', '192k', outputPath,
+    ];
+
     if (Platform.isIOS) {
       await _channel.invokeMethod('extractAudio', {
         'inputPath': inputPath,
         'outputPath': outputPath,
       });
-      return;
+    } else if (Platform.isAndroid) {
+      await _runWithFFmpegKit(args, 'ffmpeg audio extract failed');
+    } else {
+      final res = await Process.run('ffmpeg', args);
+      if (res.exitCode != 0) {
+        throw Exception('ffmpeg audio extract failed: ${res.stderr}');
+      }
     }
+  }
 
-    final res = await Process.run('ffmpeg', [
-      '-y',
-      '-i',
-      inputPath,
-      '-vn',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
-      outputPath,
-    ]);
-    if (res.exitCode != 0) {
-      throw Exception('ffmpeg audio extract failed: ${res.stderr}');
+  Future<void> _runWithFFmpegKit(List<String> args, String message) async {
+    final session = await FFmpegKit.executeWithArguments(args);
+    final rc = await session.getReturnCode();
+    if (!ReturnCode.isSuccess(rc)) {
+      final logs = await session.getAllLogsAsString();
+      throw Exception('$message: ${logs ?? rc}');
     }
   }
 
