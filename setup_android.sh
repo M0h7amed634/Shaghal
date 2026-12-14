@@ -39,11 +39,8 @@ s = s.replace(
     '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
     '    <uses-permission android:name="android.permission.WAKE_LOCK" />'
 )
-s = s.replace(
-    '<application',
-    '<application android:label="Shaghal"',
-    1
-)
+import re
+s = re.sub(r'android:label="[^"]*"', 'android:label="Shaghal"', s, count=1)
 s = s.replace(
     'android:name=".MainActivity"',
     'android:name=".MainActivity" android:launchMode="singleTop"',
