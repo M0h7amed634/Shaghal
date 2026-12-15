@@ -70,6 +70,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Shaghal-Emulator-Logs
-          path: |\n            emulator-logcat.txt\n            emulator-screenshot.png\n            launch.txt\n            activity.txt
+          path: |
+            emulator-logcat.txt
+            emulator-screenshot.png
+            launch.txt
+            activity.txt
           if-no-files-found: ignore
           retention-days: 7
