@@ -1,0 +1,61 @@
+name: Test Android APK on Emulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download latest successful APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Shaghal-Android-APK
+          repository: M0h7amed634/Shaghal
+          run-id: 49465561558
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded-apk
+
+      - name: Locate APK
+        id: apk
+        run: |
+          APK="$(find downloaded-apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK"
+
+      - name: Install and launch Shaghal in Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set -euxo pipefail
+            adb install -r "${{ steps.apk.outputs.path }}"
+            adb logcat -c
+            adb shell am force-stop com.yalkhodary.shaghal
+            adb shell am start -n com.yalkhodary.shaghal/.MainActivity
+            sleep 45
+            adb shell pidof com.yalkhodary.shaghal
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'
+            adb logcat -d -v threadtime > emulator-logcat.txt
+            if grep -E 'FATAL EXCEPTION|Process: com.yalkhodary.shaghal|E/flutter.*(Error|Exception)' emulator-logcat.txt; then
+              echo "Runtime error detected in emulator logs."
+              exit 1
+            fi
+
+      - name: Upload emulator logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shaghal-Emulator-Logs
+          path: emulator-logcat.txt
+          if-no-files-found: ignore
+          retention-days: 7
