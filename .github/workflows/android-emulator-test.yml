@@ -2,6 +2,9 @@ name: Test Android APK on Emulator
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - android-apk-support
 
 permissions:
   actions: read
