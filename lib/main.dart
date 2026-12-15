@@ -15,7 +15,7 @@ import 'services/native_bridge.dart';
 import 'state/providers.dart';
 import 'ui/library_page.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   // حركة الزجاج (ضغط/سحب/ارتداد) أقوى شوية من الافتراضي، قريبة من تطبيقات النظام.
@@ -27,25 +27,42 @@ Future<void> main() async {
 
   final controller = PlayerController();
 
-  // Control Center / شاشة القفل (مش متاح على Windows، فبنتخطاه هناك).
-  if (Platform.isIOS || Platform.isAndroid || Platform.isMacOS) {
-    final session = await AudioSession.instance;
-    await session.configure(AudioSessionConfiguration.music());
-    await AudioService.init(
-      builder: () => ShaghalAudioHandler(controller),
-      config: AudioServiceConfig(
-        androidNotificationChannelId: 'com.yalkhodary.shaghal.audio',
-        androidNotificationChannelName: 'Shaghal',
-      ),
-    );
-  }
-
+  // اعرض واجهة التطبيق أولاً؛ تهيئة خدمات الصوت لا يجب أن تحبس شاشة Android splash.
   runApp(
     ProviderScope(
       overrides: [playerProvider.overrideWithValue(controller)],
       child: const ShaghalApp(),
     ),
   );
+
+  // تهيئة إشعارات التحكم والصوت تتم بعد أول إطار، وبشكل مستقل عن ظهور الواجهة.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_initializeAudioServices(controller));
+  });
+}
+
+Future<void> _initializeAudioServices(PlayerController controller) async {
+  if (!(Platform.isIOS || Platform.isAndroid || Platform.isMacOS)) return;
+
+  try {
+    final session = await AudioSession.instance.timeout(
+      const Duration(seconds: 15),
+    );
+    await session
+        .configure(AudioSessionConfiguration.music())
+        .timeout(const Duration(seconds: 15));
+    await AudioService.init(
+      builder: () => ShaghalAudioHandler(controller),
+      config: AudioServiceConfig(
+        androidNotificationChannelId: 'com.yalkhodary.shaghal.audio',
+        androidNotificationChannelName: 'Shaghal',
+      ),
+    ).timeout(const Duration(seconds: 20));
+  } catch (error, stackTrace) {
+    // تعذر تهيئة تحكم شاشة القفل لا ينبغي أن يمنع فتح مكتبة الموسيقى.
+    debugPrint('Shaghal audio-service initialization failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
 }
 
 ThemeData _theme(Brightness b) {
