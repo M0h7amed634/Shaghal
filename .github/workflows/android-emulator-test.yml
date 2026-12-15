@@ -54,7 +54,7 @@ jobs:
             adb exec-out screencap -p > emulator-screenshot.png
             adb logcat -d -v threadtime > emulator-logcat.txt
             adb shell dumpsys activity activities > activity.txt
-            APP_PID="$(adb shell pidof com.yalkhodary.shaghal | tr -d '\\r' || true)"
+            APP_PID="$(adb shell pidof com.yalkhodary.shaghal | xargs || true)"
             echo "Shaghal PID: ${APP_PID:-not-running}"
             if [ -z "$APP_PID" ]; then
               echo "Shaghal process is not running after launch."
